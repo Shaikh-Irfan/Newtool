@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF to Excel — Toolbox</title>
+<link rel="stylesheet" href="../shared.css">
+</head>
+<body>
+<nav>
+  <a href="../index.html" class="nav-logo">Toolbox.</a>
+  <ul class="nav-links">
+    <li><a href="../file-converter.html">← File Converter</a></li>
+    <li><a href="../index.html">Home</a></li>
+  </ul>
+</nav>
+<div class="page-header">
+  <div class="breadcrumb"><a href="../index.html">Home</a><span>/</span><a href="../file-converter.html">File Converter</a><span>/</span><span>PDF to Excel</span></div>
+  <h1 class="page-title">PDF to Excel</h1>
+  <p class="page-desc">Extract text content from your PDF and export it as a .xlsx spreadsheet, one row per line.</p>
+</div>
+<div class="tool-workspace">
+  <div class="drop-zone" id="dz">
+    <input type="file" id="fileInput" accept=".pdf">
+    <div class="drop-icon">📈</div>
+    <div class="drop-title">Drop your PDF here</div>
+    <div class="drop-sub">Best for PDFs containing tables or structured data</div>
+  </div>
+  <div id="fileInfo" class="file-info" style="display:none">
+    <div class="file-info-icon">📑</div>
+    <div class="file-info-text"><div class="file-info-name" id="fname"></div><div class="file-info-size" id="fsize"></div></div>
+    <button class="file-remove" onclick="resetFile()">✕</button>
+  </div>
+  <div class="ad-banner">
+    <span class="ad-label">Advertisement</span>
+    <div class="ad-placeholder">728 × 90</div>
+  </div>
+  <div class="progress-bar" id="prog"><div class="progress-fill" id="progFill" style="width:0%"></div></div>
+  <div class="btn-row">
+    <button class="btn-primary" id="convertBtn" onclick="convert()" disabled>Extract to Excel</button>
+  </div>
+  <div class="status-msg" id="status"></div>
+  <div class="result-box" id="result">
+    <div class="result-label">Extraction complete</div>
+    <div class="result-stat" id="resultStat"></div>
+    <div class="result-sub" id="resultSub"></div>
+    <div class="btn-row" style="margin-top:1rem">
+      <button class="btn-primary" id="dlBtn">⬇ Download .xlsx</button>
+      <button class="btn-secondary" onclick="resetFile()">Convert another</button>
+    </div>
+  </div>
+</div>
+<footer><span class="footer-logo">Toolbox.</span><span class="footer-note">Free tools. Always.</span></footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let currentFile=null;
+const dz=document.getElementById('dz');
+dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag-over');});
+dz.addEventListener('dragleave',()=>dz.classList.remove('drag-over'));
+dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag-over');handleFile(e.dataTransfer.files[0]);});
+document.getElementById('fileInput').addEventListener('change',e=>handleFile(e.target.files[0]));
+
+function handleFile(f){
+  if(!f||!f.name.match(/\.pdf$/i)){setStatus('Please upload a PDF','error');return;}
+  currentFile=f;
+  document.getElementById('fname').textContent=f.name;
+  document.getElementById('fsize').textContent=formatSize(f.size);
+  document.getElementById('fileInfo').style.display='flex';
+  dz.style.display='none';
+  document.getElementById('convertBtn').disabled=false;
+}
+
+function resetFile(){
+  currentFile=null;
+  document.getElementById('fileInput').value='';
+  document.getElementById('fileInfo').style.display='none';
+  document.getElementById('result').classList.remove('show');
+  document.getElementById('prog').classList.remove('active');
+  dz.style.display='block';
+  document.getElementById('convertBtn').disabled=true;
+  setStatus('');
+}
+
+function formatSize(b){if(b<1024)return b+' B';if(b<1048576)return(b/1024).toFixed(1)+' KB';return(b/1048576).toFixed(1)+' MB';}
+function setStatus(msg,type){const s=document.getElementById('status');s.textContent=msg;s.className='status-msg'+(type?' '+type:'');}
+
+async function convert(){
+  if(!currentFile)return;
+  document.getElementById('convertBtn').disabled=true;
+  const prog=document.getElementById('prog');const fill=document.getElementById('progFill');
+  prog.classList.add('active');fill.style.width='5%';
+  try{
+    const ab=await currentFile.arrayBuffer();
+    const pdf=await pdfjsLib.getDocument({data:ab}).promise;
+    const total=pdf.numPages;
+    const rows=[['Page','Text Content']];
+    for(let i=1;i<=total;i++){
+      fill.style.width=(5+(i/total)*80)+'%';
+      setStatus(`Processing page ${i} of ${total}...`);
+      const page=await pdf.getPage(i);
+      const content=await page.getTextContent();
+      const lines=content.items.map(s=>s.str).join(' ').split('\n').filter(l=>l.trim());
+      if(lines.length){
+        lines.forEach((line,li)=>rows.push([li===0?`Page ${i}`:'',line]));
+      } else {
+        rows.push([`Page ${i}`,'(no text — may be scanned image)']);
+      }
+      rows.push(['','']);
+    }
+    fill.style.width='95%';
+    const ws=XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols']=[{wch:8},{wch:100}];
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,'PDF Content');
+    fill.style.width='100%';
+    const name=currentFile.name.replace(/\.pdf$/i,'.xlsx');
+    document.getElementById('resultStat').textContent=name;
+    document.getElementById('resultSub').textContent=`${total} pages · ${rows.length} rows extracted`;
+    document.getElementById('dlBtn').onclick=()=>XLSX.writeFile(wb,name);
+    document.getElementById('result').classList.add('show');
+    setTimeout(()=>prog.classList.remove('active'),400);
+    setStatus('Done!','success');
+  }catch(e){
+    setStatus('Failed: '+e.message,'error');
+    prog.classList.remove('active');
+  }
+  document.getElementById('convertBtn').disabled=false;
+}
+</script>
+</body></html>
